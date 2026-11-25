@@ -72,6 +72,13 @@ import { WarehouseScraperModal } from "@/components/WarehouseScraperModal";
 import { RecordScraperModal } from "@/components/RecordScraperModal";
 import { CssbuyConnectionDialog } from "@/components/CssbuyConnectionDialog";
 
+/** El enlace identifica al modelo; el oid identifica cada pedido o variante. */
+function isSameCssbuyOrder(product: Product, order: CssbuyOrder): boolean {
+  const oid = order.oid?.trim();
+  if (oid) return product.oid?.trim() === oid;
+  return Boolean(order.url && !product.oid && product.link === order.url);
+}
+
 export default function CalculatorPage() {
   const [fx, setFx] = useState<FxRates>(DEFAULT_CALC_CONFIG.fx);
   const [envio, setEnvio] = useState<ShipmentCosts>(DEFAULT_CALC_CONFIG.envio);
@@ -327,7 +334,7 @@ export default function CalculatorPage() {
 
   const importFromOrder = useCallback(
     (order: CssbuyOrder) => {
-      const exists = productos.find((p) => (order.oid && p.oid === order.oid) || (order.url && p.link === order.url));
+      const exists = productos.some((p) => isSameCssbuyOrder(p, order));
       if (exists) {
         toast.info("El producto ya está en la lista");
         return;
@@ -396,11 +403,8 @@ export default function CalculatorPage() {
 
   const importFilteredOrders = useCallback(() => {
     if (filteredOrders.length === 0) return;
-    const existingOids = new Set(productos.map((p) => p.oid).filter(Boolean));
-    const existingLinks = new Set(productos.map((p) => p.link).filter(Boolean));
-
     const toAdd = filteredOrders.filter(
-      (order) => !existingOids.has(order.oid) && (!order.url || !existingLinks.has(order.url))
+      (order) => !productos.some((p) => isSameCssbuyOrder(p, order))
     );
 
     if (toAdd.length === 0) {
@@ -1192,9 +1196,7 @@ export default function CalculatorPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 max-h-72 overflow-y-auto pr-1">
                 {filteredOrders.map((order) => {
-                  const added = productos.some(
-                    (p) => (order.oid && p.oid === order.oid) || (order.url && p.link === order.url)
-                  );
+                  const added = productos.some((p) => isSameCssbuyOrder(p, order));
                   const isWh = isWarehouseOrder(order.estado);
                   const isProc = isProcessOrder(order.estado);
 
