@@ -2056,7 +2056,7 @@ function ImportCssbuyDialog({
       setRows(
         orders.map((order) => ({
           order,
-          checked: !importedRefs.has(order.oid),
+          checked: false,
           cantidad: Math.max(1, Math.round(order.cantidad || 1)),
           yaImportado: importedRefs.has(order.oid),
         }))
