@@ -15,6 +15,8 @@ import { gramsToKg } from "./inventory-weight";
  */
 
 export interface PriceDiff {
+  /** En fichas USD solo se actualizan costos desde cotizaciones. */
+  soloCostos?: boolean;
   id: string;
   nombre: string;
   oid: string;
@@ -126,13 +128,15 @@ export function planificarSync(
       continue;
     }
 
-    const precioDespues = r(cotizado.precioARS);
+    const soloCostos = it.precioVentaUSD != null;
+    const precioDespues = soloCostos ? r(it.precioVentaARS) : r(cotizado.precioARS);
     const costoDespues = r(cotizado.costoARS);
     const cambia =
       (precioDespues > 0 && precioDespues !== r(it.precioVentaARS)) ||
       (costoDespues > 0 && costoDespues !== r(it.costoUnitARS));
 
     diffs.push({
+      soloCostos,
       id: it.id,
       nombre: it.nombre,
       oid,

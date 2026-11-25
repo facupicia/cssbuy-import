@@ -91,7 +91,7 @@ export function SyncCotizacionDialog({
           <DialogDescription>
             Copia el precio de venta y el costo landed que calculaste en la cotización a los
             ítems del inventario, emparejando por el número de orden de CSSBuy. Si un producto
-            está en varias cotizaciones, gana la más reciente.
+            está en varias cotizaciones, gana la más reciente. En productos con base USD solo se actualizan los costos; el precio de venta se conserva.
           </DialogDescription>
         </DialogHeader>
 
@@ -145,7 +145,7 @@ export function SyncCotizacionDialog({
                               {d.nombre}
                             </span>
                             <span className="block text-[11px] text-[var(--color-fg-subtle)] truncate">
-                              {d.cotizacionNombre}
+                              {d.cotizacionNombre}{d.soloCostos ? " · Solo costos (base USD)" : ""}
                             </span>
                           </td>
                           <td className="py-2 px-3">

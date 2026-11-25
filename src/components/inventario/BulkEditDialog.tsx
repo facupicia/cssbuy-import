@@ -75,6 +75,7 @@ export function BulkEditDialog({
     return items.slice(0, 3).map((it) => {
       const c = calcInventoryItem(it);
       let nuevo = c.precioVentaARS;
+      if (it.precioVentaUSD != null) return { nombre: `${it.nombre} (base USD, se conserva)`, antes: c.precioVentaARS, despues: nuevo };
       if (modoPrecio === "porcentaje") {
         nuevo = Math.max(0, Math.round(c.precioVentaARS * (1 + valorPrecio / 100)));
       } else if (modoPrecio === "markup") {
@@ -145,6 +146,7 @@ export function BulkEditDialog({
         </DialogHeader>
 
         <div className="space-y-4 overflow-y-auto pr-1">
+          {items.some(item => item.precioVentaUSD != null) && <p className="text-xs text-[var(--color-fg-muted)]">Los productos con base USD conservan su precio de venta en esta edición. Para recalcularlos por dólar, usá Actualizar precios ARS.</p>}
           {/* Nombre */}
           <div className="space-y-2">
             <span className="block text-xs font-medium text-[var(--color-fg-muted)] tracking-wide uppercase">

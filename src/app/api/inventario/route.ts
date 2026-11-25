@@ -5,6 +5,7 @@ import { isPgConfigured, getInventoryItems, insertInventoryItem } from "@/lib/db
 import { sanitizeInventoryInput, suggestEstado } from "@/lib/inventory";
 import { readStoreJson } from "@/lib/store-auth";
 import { PRIVATE_HEADERS } from "@/lib/integration-auth";
+import { InventoryPricingError } from "@/lib/inventory-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ item: deferInventoryMedia(item) }, { headers: PRIVATE_HEADERS });
   } catch (err) {
     console.error("Error creando ítem de inventario:", err);
+    if (err instanceof InventoryPricingError) return NextResponse.json({ error: err.message }, { status: err.status, headers: PRIVATE_HEADERS });
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Error" },
       { status: 500 }

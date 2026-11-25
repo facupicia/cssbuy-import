@@ -7,6 +7,7 @@ import {
 } from "./types";
 import { canonizar } from "./variantes";
 import { sanitizeStoreProfile } from "./store-product";
+import { sanitizePricing } from "./inventory-pricing";
 
 /**
  * Deriva los números de un ítem de inventario (stock, capital inmovilizado,
@@ -160,7 +161,7 @@ export function sanitizeInventoryInput(body: Record<string, unknown>): Inventory
     }
   }
 
-  return out;
+  return { ...out, ...sanitizePricing(body) };
 }
 
 /**

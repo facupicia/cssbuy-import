@@ -2,6 +2,7 @@ import { storeGuard } from "@/lib/store-auth";
 import { NextResponse } from "next/server";
 import { isPgConfigured, bulkUpdateInventory, bulkDeleteInventory } from "@/lib/db";
 import { sanitizeInventoryInput, type BulkPriceOp, type BulkTextOp } from "@/lib/inventory";
+import { InventoryPricingError } from "@/lib/inventory-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,6 +48,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ items, count: items.length });
   } catch (err) {
     console.error("Error en edición masiva de inventario:", err);
+    if (err instanceof InventoryPricingError) return NextResponse.json({ error: err.message }, { status: err.status });
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Error" },
       { status: 500 }

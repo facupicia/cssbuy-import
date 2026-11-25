@@ -35,5 +35,10 @@ export async function inventoryImage(source: string, thumbnail: boolean) {
       }).finally(() => { inFlight.delete(key); });
     inFlight.set(key, task);
   }
-  return { bytes: await task, type: "image/webp" };
+  try {
+    return { bytes: await task, type: "image/webp" };
+  } catch {
+    // A thumbnail decoder failure must not prevent the browser trying the original.
+    return { bytes: original, type: `image/${data[1]}` };
+  }
 }

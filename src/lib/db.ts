@@ -4,6 +4,7 @@ import { fillInventoryWeights } from "./inventory-weight";
 import { withStoreCategory } from "./store-category";
 import { isValidCssbuyOrder, cssbuyStateLabel } from "./cssbuy-status";
 import type { InventoryItem, Marca } from "./types";
+import { InventoryPricingError, priceFromUSD, sanitizePricing, validateReprice, type RepriceInput } from "./inventory-pricing";
 import {
   isBulkPriceOp,
   isBulkTextOp,
@@ -325,6 +326,12 @@ export async function ensureInventoryTable(): Promise<void> {
         getPool().query(`ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS talles JSONB DEFAULT '[]'::jsonb`)
       )
       .then(() => getPool().query(`ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS tienda JSONB`))
+      .then(() => getPool().query(`ALTER TABLE inventory_items
+        ADD COLUMN IF NOT EXISTS precio_venta_usd NUMERIC,
+        ADD COLUMN IF NOT EXISTS precio_venta_fx_ars NUMERIC,
+        ADD COLUMN IF NOT EXISTS precio_venta_fx_fuente TEXT,
+        ADD COLUMN IF NOT EXISTS precio_venta_fx_fecha TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS precio_venta_redondeo NUMERIC`))
       .then(() => undefined)
       .catch((err: unknown) => {
         // 23505/42P07: otra conexión creó la tabla al mismo tiempo. No es error.
@@ -338,6 +345,12 @@ export async function ensureInventoryTable(): Promise<void> {
 }
 
 interface InventoryRow {
+  revision?: string;
+  precio_venta_usd: string | number | null;
+  precio_venta_fx_ars: string | number | null;
+  precio_venta_fx_fuente: "blue" | "manual" | null;
+  precio_venta_fx_fecha: Date | null;
+  precio_venta_redondeo: string | number | null;
   photo_count?: number;
   has_image?: boolean;
   id: string;
@@ -366,6 +379,12 @@ interface InventoryRow {
 
 function mapInventoryRow(r: InventoryRow): InventoryItem {
   return {
+    revision: r.revision,
+    precioVentaUSD: r.precio_venta_usd == null ? null : Number(r.precio_venta_usd),
+    precioVentaFxARS: r.precio_venta_fx_ars == null ? null : Number(r.precio_venta_fx_ars),
+    precioVentaFxFuente: r.precio_venta_fx_fuente ?? null,
+    precioVentaFxFecha: r.precio_venta_fx_fecha ? new Date(r.precio_venta_fx_fecha).toISOString() : null,
+    precioVentaRedondeo: r.precio_venta_redondeo == null ? null : Number(r.precio_venta_redondeo),
     id: r.id,
     nombre: r.nombre,
     sku: r.sku,
@@ -392,7 +411,8 @@ function mapInventoryRow(r: InventoryRow): InventoryItem {
 
 const INVENTORY_COLS = `id, nombre, sku, variante, imagen, link, cantidad_inicial,
   cantidad_vendida, costo_unit_usd, costo_unit_ars, precio_venta_ars, estado,
-  ubicacion, notas, origen, origen_ref, marca_id, talles, tienda, created_at, updated_at`;
+  ubicacion, notas, origen, origen_ref, marca_id, talles, tienda, created_at, updated_at,
+  precio_venta_usd, precio_venta_fx_ars, precio_venta_fx_fuente, precio_venta_fx_fecha, precio_venta_redondeo, xmin::text AS revision`;
 
 export async function getInventoryItems(options: { media?: "full" | "urls" | "none" } = {}): Promise<InventoryItem[]> {
   await ensureSchema();
@@ -457,6 +477,11 @@ const FIELD_TO_COL: Record<string, string> = {
   costoUnitUSD: "costo_unit_usd",
   costoUnitARS: "costo_unit_ars",
   precioVentaARS: "precio_venta_ars",
+  precioVentaUSD: "precio_venta_usd",
+  precioVentaFxARS: "precio_venta_fx_ars",
+  precioVentaFxFuente: "precio_venta_fx_fuente",
+  precioVentaFxFecha: "precio_venta_fx_fecha",
+  precioVentaRedondeo: "precio_venta_redondeo",
   estado: "estado",
   ubicacion: "ubicacion",
   notas: "notas",
@@ -474,6 +499,7 @@ function colValue(field: string, val: unknown): unknown {
 
 export async function insertInventoryItem(input: InventoryInput): Promise<InventoryItem> {
   await ensureSchema();
+  input = { ...input, ...sanitizePricing(input as Record<string, unknown>) };
   const cols: string[] = [];
   const placeholders: string[] = [];
   const values: unknown[] = [];
@@ -501,9 +527,11 @@ export async function insertInventoryItem(input: InventoryInput): Promise<Invent
 
 export async function updateInventoryItem(
   id: string,
-  input: InventoryInput
+  input: InventoryInput,
+  expectedRevision?: string
 ): Promise<InventoryItem | null> {
   await ensureSchema();
+  input = { ...input, ...sanitizePricing(input as Record<string, unknown>) };
   const sets: string[] = [];
   const values: unknown[] = [];
 
@@ -518,13 +546,19 @@ export async function updateInventoryItem(
 
   sets.push("updated_at = now()");
   values.push(id);
+  const idIndex = values.length;
+  if (expectedRevision !== undefined) values.push(expectedRevision);
 
   const res = await getPool().query(
     `UPDATE inventory_items SET ${sets.join(", ")}
-     WHERE id = $${values.length}
+     WHERE id = $${idIndex}${expectedRevision !== undefined ? ` AND xmin::text=$${values.length}` : ""}${"precioVentaARS" in input && !("precioVentaUSD" in input) ? " AND precio_venta_usd IS NULL" : ""}
      RETURNING ${INVENTORY_COLS}`,
     values
   );
+  if (!res.rows[0] && await getInventoryItem(id)) {
+    if (expectedRevision !== undefined) throw new InventoryPricingError("La ficha cambió mientras la editabas. Conservá tus cambios y volvé a abrir el producto para revisar sus valores actuales.", 409);
+    if ("precioVentaARS" in input && !("precioVentaUSD" in input)) throw new InventoryPricingError("El producto usa base USD. Actualizá desde su ficha o desde Actualizar precios ARS.", 409);
+  }
   return res.rows[0] ? (await hydrateInventoryWeights([mapInventoryRow(res.rows[0])]))[0] : null;
 }
 
@@ -561,6 +595,8 @@ export async function bulkUpdateInventory(
   await ensureSchema();
   if (ids.length === 0) return [];
 
+  if (Object.keys(patch).some(key => key.startsWith("precioVenta"))) throw new InventoryPricingError("Usá la ficha o Actualizar precios ARS para cambiar la base del precio.");
+
   const sets: string[] = [];
   const values: unknown[] = [];
 
@@ -576,11 +612,11 @@ export async function bulkUpdateInventory(
     values.push(precio.valor);
     if (precio.modo === "porcentaje") {
       // GREATEST evita dejar precios negativos con un -150%
-      sets.push(`precio_venta_ars = GREATEST(0, ROUND(precio_venta_ars * (1 + $${i}::numeric / 100)))`);
+      sets.push(`precio_venta_ars = CASE WHEN precio_venta_usd IS NULL THEN GREATEST(0, ROUND(precio_venta_ars * (1 + $${i}::numeric / 100))) ELSE precio_venta_ars END`);
     } else if (precio.modo === "markup") {
-      sets.push(`precio_venta_ars = ROUND(costo_unit_ars * $${i}::numeric)`);
+      sets.push(`precio_venta_ars = CASE WHEN precio_venta_usd IS NULL THEN ROUND(costo_unit_ars * $${i}::numeric) ELSE precio_venta_ars END`);
     } else {
-      sets.push(`precio_venta_ars = GREATEST(0, $${i}::numeric)`);
+      sets.push(`precio_venta_ars = CASE WHEN precio_venta_usd IS NULL THEN GREATEST(0, $${i}::numeric) ELSE precio_venta_ars END`);
     }
   }
 
@@ -653,7 +689,7 @@ export async function applyInventoryPrices(
 
   const res = await getPool().query(
     `UPDATE inventory_items AS t
-     SET precio_venta_ars = v.precio,
+     SET precio_venta_ars = CASE WHEN t.precio_venta_usd IS NULL THEN v.precio ELSE t.precio_venta_ars END,
          costo_unit_ars   = v.costo_ars,
          costo_unit_usd   = v.costo_usd,
          updated_at       = now()
@@ -662,6 +698,39 @@ export async function applyInventoryPrices(
     values
   );
   return res.rowCount ?? 0;
+}
+
+/** Aplica exactamente la cotización vista, sin pisar ventas o ediciones concurrentes. */
+export async function repriceInventoryUSD(raw: RepriceInput): Promise<string[]> {
+  const input = validateReprice(raw as unknown as Record<string, unknown>);
+  await ensureSchema();
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query<{ id: string; precio_venta_usd: string | null; revision: string }>(
+      "SELECT id, precio_venta_usd, xmin::text AS revision FROM inventory_items WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE",
+      [input.rows.map(row => row.id)]
+    );
+    const expected = new Map(input.rows.map(row => [row.id, row.revision]));
+    if (rows.length !== input.rows.length || rows.some(row => row.revision !== expected.get(row.id) || row.precio_venta_usd == null)) {
+      throw new InventoryPricingError("Los productos cambiaron desde la vista previa. Actualizá el inventario y volvé a revisar los precios.", 409);
+    }
+    const values: unknown[] = [input.fx, input.fuente, input.redondeo];
+    const tuples = rows.map(row => {
+      const offset = values.length;
+      values.push(row.id, priceFromUSD(Number(row.precio_venta_usd), input.fx, input.redondeo));
+      return `($${offset + 1}::uuid, $${offset + 2}::numeric)`;
+    });
+    await client.query(`UPDATE inventory_items AS t SET precio_venta_ars=v.precio,
+      precio_venta_fx_ars=$1, precio_venta_fx_fuente=$2, precio_venta_redondeo=$3,
+      precio_venta_fx_fecha=now(), updated_at=now()
+      FROM (VALUES ${tuples.join(",")}) AS v(id,precio) WHERE t.id=v.id`, values);
+    await client.query("COMMIT");
+    return rows.map(row => row.id);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
 }
 
 /* ── Marcas ──────────────────────────────────────────────────────────── */

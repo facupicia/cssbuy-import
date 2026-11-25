@@ -10,6 +10,16 @@ const DOLARAPI_URL = "https://dolarapi.com/v1/dolares";
 // CNY por USD desde open.er-api.com (gratis, sin API key, CORS habilitado)
 const ER_API_URL = "https://open.er-api.com/v6/latest/USD";
 
+/** Consulta acotada para precios: nunca sustituye blue por otra cotización. */
+export async function fetchBlueSale(): Promise<{ venta: number; consultedAt: string }> {
+  const response = await fetch(DOLARAPI_URL, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error("No se pudo consultar el blue. Ingresá la cotización manualmente.");
+  const data: unknown = await response.json();
+  const blue = Array.isArray(data) ? data.find(row => row?.casa === "blue") : null;
+  if (typeof blue?.venta !== "number" || !Number.isFinite(blue.venta) || blue.venta <= 0 || blue.venta > 10_000_000) throw new Error("No se recibió un valor blue venta válido. Ingresalo manualmente.");
+  return { venta: blue.venta, consultedAt: new Date().toISOString() };
+}
+
 export async function fetchLiveFx(): Promise<LiveFx> {
   const result: LiveFx = { fetchedAt: new Date().toISOString() };
   const errors: string[] = [];

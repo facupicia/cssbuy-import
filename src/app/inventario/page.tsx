@@ -47,6 +47,10 @@ import {
   ESTADO_LABEL,
 } from "@/lib/inventory";
 import { MonthlySales } from "@/components/inventario/MonthlySales";
+import { InventoryThumbnail } from "@/components/inventario/InventoryThumbnail";
+import { InventoryPricingFields, mergePricing, type PricingForm } from "@/components/inventario/InventoryPricingFields";
+import { RepriceUSDDialog } from "@/components/inventario/RepriceUSDDialog";
+import { sanitizePricing } from "@/lib/inventory-pricing";
 import { formatSaleDate, salesToday, type InventorySalesReport } from "@/lib/inventory-sales";
 import { fmtARS, fmtUSD, fmtPct } from "@/lib/utils";
 import {
@@ -100,7 +104,8 @@ import { EMPTY_STORE_PROFILE, sanitizeStoreProfile } from "@/lib/store-product";
 
 /* ── Formulario de ítem ──────────────────────────────────────────────── */
 
-interface FormState {
+interface FormState extends PricingForm {
+  revision?: string;
   nombre: string;
   variante: string;
   sku: string;
@@ -139,6 +144,10 @@ const EMPTY_FORM: FormState = {
   costoUnitARS: 0,
   costoUnitUSD: 0,
   precioVentaARS: 0,
+  precioVentaUSD: null,
+  precioVentaFxARS: 0,
+  precioVentaFxFuente: "manual",
+  precioVentaRedondeo: 1,
   estado: "en_deposito",
   ubicacion: "",
   notas: "",
@@ -151,6 +160,7 @@ const EMPTY_FORM: FormState = {
 function itemToForm(it: InventoryItem): FormState {
   const tieneTalles = Array.isArray(it.talles) && it.talles.length > 0;
   return {
+    revision: it.revision,
     nombre: it.nombre ?? "",
     variante: it.variante ?? "",
     sku: it.sku ?? "",
@@ -162,6 +172,10 @@ function itemToForm(it: InventoryItem): FormState {
     costoUnitARS: it.costoUnitARS ?? 0,
     costoUnitUSD: it.costoUnitUSD ?? 0,
     precioVentaARS: it.precioVentaARS ?? 0,
+    precioVentaUSD: it.precioVentaUSD ?? null,
+    precioVentaFxARS: it.precioVentaFxARS ?? 0,
+    precioVentaFxFuente: it.precioVentaFxFuente ?? "manual",
+    precioVentaRedondeo: it.precioVentaRedondeo ?? 1,
     estado: it.estado ?? "en_deposito",
     ubicacion: it.ubicacion ?? "",
     notas: it.notas ?? "",
@@ -214,6 +228,7 @@ export default function InventarioPage() {
   // Selección múltiple para las acciones en lote
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [repriceItems, setRepriceItems] = useState<InventoryItem[] | null>(null);
   const [bulkSaving, setBulkSaving] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const router = useRouter();
@@ -471,6 +486,8 @@ export default function InventarioPage() {
 
   async function submitForm() {
     setFormError("");
+    try { sanitizePricing(form as unknown as Record<string, unknown>); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Revisá el precio y la cotización."); return; }
     try { sanitizeStoreProfile(form.tienda); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Revisá la ficha de tienda"); return; }
     if (!form.nombre.trim()) {
@@ -585,6 +602,7 @@ export default function InventarioPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={!items.length} onClick={() => setRepriceItems(selectedVisibles.length ? selectedVisibles : filtered)}>Actualizar precios ARS</Button>
             <Button
               variant="primary"
               size="sm"
@@ -830,19 +848,7 @@ export default function InventarioPage() {
                         </td>
                         <td className="py-2.5 px-3">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            {it.imagen ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={it.imagen}
-                                  loading="lazy" decoding="async"
-                                alt=""
-                                className="w-8 h-8 rounded object-cover border border-[var(--color-border)] flex-shrink-0"
-                              />
-                            ) : (
-                              <div className="w-8 h-8 rounded bg-[var(--color-bg-muted)] flex items-center justify-center flex-shrink-0">
-                                <Boxes className="h-3.5 w-3.5 text-[var(--color-fg-subtle)]" />
-                              </div>
-                            )}
+                            <InventoryThumbnail src={it.imagen} productName={it.nombre} className="h-8 w-8" />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <button type="button" onClick={() => openEdit(it)} className="font-semibold text-sm text-[var(--color-fg)] truncate max-w-[220px] text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">{it.nombre}</button>
@@ -908,6 +914,7 @@ export default function InventarioPage() {
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tnum font-medium text-[var(--color-accent)]">
                           {fmtARS(c.precioVentaARS)}
+                          {it.precioVentaUSD != null && <span className="block text-xs font-normal text-[var(--color-fg-muted)]">Base {fmtUSD(it.precioVentaUSD)}</span>}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tnum">
                           <span
@@ -952,19 +959,7 @@ export default function InventarioPage() {
                         aria-label={`Seleccionar ${it.nombre}`}
                         className="accent-[var(--color-accent)] cursor-pointer mt-1 shrink-0"
                       />
-                      {it.imagen ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={it.imagen}
-                                  loading="lazy" decoding="async"
-                          alt=""
-                          className="w-11 h-11 rounded-[var(--radius-sm)] object-cover border border-[var(--color-border)] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-[var(--radius-sm)] bg-[var(--color-bg-muted)] border border-[var(--color-border)] flex items-center justify-center shrink-0">
-                          <Boxes className="h-4 w-4 text-[var(--color-fg-subtle)]" />
-                        </div>
-                      )}
+                      <InventoryThumbnail src={it.imagen} productName={it.nombre} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <button type="button" onClick={() => openEdit(it)} className="font-semibold text-sm text-[var(--color-fg)] truncate text-left hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">{it.nombre}</button>
@@ -1048,6 +1043,7 @@ export default function InventarioPage() {
                         </span>
                         <span className="font-mono tnum text-sm font-semibold text-[var(--color-accent)]">
                           {fmtARS(c.precioVentaARS)}
+                          {it.precioVentaUSD != null && <span className="block text-xs font-normal text-[var(--color-fg-muted)]">Base {fmtUSD(it.precioVentaUSD)}</span>}
                         </span>
                       </div>
                     </div>
@@ -1119,6 +1115,7 @@ export default function InventarioPage() {
       />
 
       {/* Edición masiva */}
+      {repriceItems && <RepriceUSDDialog items={repriceItems} onClose={() => setRepriceItems(null)} onDone={load} />}
       <BulkEditDialog
         open={bulkOpen}
         onOpenChange={setBulkOpen}
@@ -1312,15 +1309,15 @@ function ProductEditor({
   function traerDeCotizacion(p: ProductoCotizado) {
     setForm((f) => ({
       ...f,
-      precioVentaARS: p.precioARS > 0 ? Math.round(p.precioARS) : f.precioVentaARS,
+      precioVentaARS: f.precioVentaUSD == null && p.precioARS > 0 ? Math.round(p.precioARS) : f.precioVentaARS,
       costoUnitARS: p.costoARS > 0 ? Math.round(p.costoARS) : f.costoUnitARS,
       costoUnitUSD: p.costoUSD > 0 ? p.costoUSD : f.costoUnitUSD,
       tienda: f.tienda.pesoKg || !p.pesoKg ? f.tienda : { ...f.tienda, pesoKg: p.pesoKg },
       origenRef: f.origenRef || p.oid,
     }));
     setCotizacionAbierta(false);
-    toast.success(`Precio traído de "${p.cotizacionNombre}"`, {
-      description: `Venta ${fmtARS(p.precioARS)} · costo ${fmtARS(p.costoARS)}`,
+    toast.success(`${form.precioVentaUSD != null ? "Costos" : "Precio"} traído${form.precioVentaUSD != null ? "s" : ""} de "${p.cotizacionNombre}"`, {
+      description: form.precioVentaUSD != null ? `Costo ${fmtARS(p.costoARS)}. Se conserva el precio con base USD.` : `Venta ${fmtARS(p.precioARS)} · costo ${fmtARS(p.costoARS)}`,
     });
   }
 
@@ -1807,17 +1804,12 @@ function ProductEditor({
               value={form.costoUnitUSD}
               onChange={(n) => set("costoUnitUSD", n)}
             />
-            <NumberField
-              label="Precio venta ARS"
-              prefix="$"
-              step="0.01"
-              value={form.precioVentaARS}
-              onChange={(n) => set("precioVentaARS", n)}
-            />
           </div>
 
+          <InventoryPricingFields value={form} onChange={patch => setForm(current => mergePricing(current, patch))} />
+
           <div className="grid gap-4 sm:grid-cols-2"><Input label="Descuento por transferencia (%)" type="number" min={0} max={90} value={form.tienda.descuentoPct} onChange={e => set("tienda", {...form.tienda, descuentoPct:Number(e.target.value)})} hint="Debe coincidir con el descuento configurado en Tiendanube." /><Input label="Redondear precio de lista a ($)" type="number" min={0} max={100000} step={100} value={form.tienda.redondearA} onChange={e => set("tienda", {...form.tienda, redondearA:Number(e.target.value)})} hint="Dejá 0 para conservar el precio calculado." /></div>
-          <dl className="grid gap-4 rounded-lg bg-[var(--color-bg-subtle)] p-4 sm:grid-cols-2"><div><dt className="text-xs text-[var(--color-fg-muted)]">Margen por unidad, antes de publicidad y comisiones</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{fmtPct(preview.margenUnitPct)}</dd></div><div><dt className="text-xs text-[var(--color-fg-muted)]">Precio de lista para Tiendanube</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{fmtARS(precioPublicado(form.precioVentaARS, form.tienda.descuentoPct, form.tienda.redondearA))}</dd></div></dl>
+          <dl className="grid gap-4 rounded-lg bg-[var(--color-bg-subtle)] p-4 sm:grid-cols-2"><div><dt className="text-xs text-[var(--color-fg-muted)]">Margen por unidad, antes de publicidad y comisiones</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{fmtPct(preview.margenUnitPct)}</dd></div><div><dt className="text-xs text-[var(--color-fg-muted)]">Precio de lista para Tiendanube</dt><dd className="mt-1 text-lg font-semibold tabular-nums">{fmtARS(precioPublicado(form.precioVentaARS, form.tienda.redondearA, form.tienda.descuentoPct))}</dd></div></dl>
           <p className="text-xs leading-relaxed text-[var(--color-fg-muted)]">El precio de lista contempla el descuento por transferencia configurado arriba. Guardar aquí no cambia los precios de Tiendanube.</p>
           </section>
           <section role="tabpanel" id="product-panel-store" aria-labelledby="product-tab-store" hidden={section !== "store"} className="space-y-6">

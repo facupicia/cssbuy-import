@@ -211,6 +211,14 @@ export interface StoreProductProfile {
 }
 
 export interface InventoryItem {
+  /** Revisión de PostgreSQL para confirmar una vista previa sin pisar cambios. */
+  revision?: string;
+  /** null o ausente conserva precio fijo ARS. */
+  precioVentaUSD?: number | null;
+  precioVentaFxARS?: number | null;
+  precioVentaFxFuente?: "blue" | "manual" | null;
+  precioVentaFxFecha?: string | null;
+  precioVentaRedondeo?: number | null;
   /** List responses reference private images; edit with the full detail first. */
   mediaDeferred?: boolean;
   id: string;
