@@ -28,6 +28,7 @@ const links = [
   { href: "/publicidad", label: "Publicidad", icon: ChartNoAxesCombined },
   { href: "/tiendanube/publicar", label: "Tienda", icon: Store },
   { href: "/marketplace", label: "Marketplace", icon: ShoppingBag },
+  { href: "/mayorista", label: "Catálogo", icon: ShoppingBag },
 ];
 
 export function Navbar({
@@ -195,7 +196,7 @@ export function Navbar({
 
       {/* Navegación inferior en mobile: alcanzable con el pulgar */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[var(--color-border)] bg-[var(--color-bg-elevated)]/95 backdrop-blur-md">
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {links.map((link) => {
             const active = pathname === link.href || (link.href === "/" && pathname.startsWith("/calculadora/")) || (link.label === "Tienda" && (pathname.startsWith("/tiendanube") || pathname === "/tienda"));
             const Icon = link.icon;

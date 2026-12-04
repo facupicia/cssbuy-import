@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export function SessionRefresh() {
   const pathname = usePathname();
   useEffect(() => {
-    if (pathname === "/ingresar") return;
+    if (pathname === "/ingresar" || pathname === "/catalogo" || pathname.startsWith("/catalogo/")) return;
     const controller = new AbortController();
     const refresh = async () => {
       if (document.visibilityState !== "visible") return;

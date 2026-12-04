@@ -9,6 +9,13 @@ const publicAssets = new Set([
 
 /** Pages are checked here; every private API also checks its own authorization. */
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === "/catalogo" || request.nextUrl.pathname.startsWith("/catalogo/")) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    return response;
+  }
   if (request.nextUrl.pathname.startsWith("/api/") || request.nextUrl.pathname === "/ingresar" || publicAssets.has(request.nextUrl.pathname)) return NextResponse.next();
   try {
     if (authConfigured() && request.headers.get("cookie")?.includes("plug.session_token=")) {

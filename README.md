@@ -4,6 +4,8 @@ Aplicación web independiente y moderna para el cálculo de costos de importaci�
 
 ## Características
 
+- **Catálogo mayorista**: un link con fotos y videos, sin precios y sin cuenta para el cliente. Importación de fotos del inventario, carga desde celular, portadas y modelos visibles/ocultos. Ver [uso y límites](docs/catalogo-mayorista.md).
+
 - **Próximos pedidos**: borradores guardados de compras futuras desde enlaces CSSBuy, con variantes, cantidades, costos estimados, presupuesto y traspaso a la calculadora. Ver [uso y límites de lectura de enlaces](docs/proximos-pedidos.md).
 
 - **Marketplace de Facebook**: borradores desde el inventario propio, títulos y descripciones breves editables, cola de prendas y conector de Chrome para carga asistida. Ver [uso e instalación](docs/marketplace.md).
