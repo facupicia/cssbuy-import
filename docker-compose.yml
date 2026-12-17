@@ -17,6 +17,13 @@ services:
       - store-videos:/app/data/store-videos
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks:
+      - default
+      - eventlife-shared
 
 volumes:
   store-videos:
+
+networks:
+  eventlife-shared:
+    external: true
